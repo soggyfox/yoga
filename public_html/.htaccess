@@ -1,0 +1,17 @@
+# mod_rewrite starts here
+
+RewriteEngine on 
+
+# does not apply to existing directories
+RewriteCond %{REQUEST_FILENAME} !-d
+# If does not exist
+RewriteCond %{REQUEST_FILENAME}\.html -f
+# Rule
+RewriteRule ^(.*)$ $1.html [NC,L]
+
+#1) redirect file.php to file
+RewriteCond %{THE_REQUEST} /([^.]+).php [NC]
+RewriteRule .+ /%1 [L,R=301]
+#2) rewrite /file to file.php
+RewriteCond %{REQUEST_FILENAME}.php -f
+RewriteRule (.*)/?$ /$1.php [L]
