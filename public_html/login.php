@@ -91,18 +91,26 @@ if (isset($_SESSION["authenticated"]))
 
 if (isset($_POST['submit_button']))
 {
-  //------ MONTHLY PASSWORD ---------
-  $pw = "happy2024yoga";
-  //------ MONTHLY PASSWORD ---------
+  //------ PASSWORDS ---------
+  $regular_pw = "happy2024yoga";       // Regular member password
+  $admin_pw = "admin2024yoga";         // Admin password
+  //------ PASSWORDS ---------
 
   $entered_pw = $_POST["password"]; 
 
-  if ($pw == $entered_pw)
+  if ($admin_pw == $entered_pw)
   {
     $_SESSION['authenticated'] = true;
+    $_SESSION['is_admin'] = true;
     header("location: videos.php");
   }
-
+  elseif ($regular_pw == $entered_pw)
+  {
+    $_SESSION['authenticated'] = true;
+    $_SESSION['is_admin'] = false;
+    header("location: videos.php");
+  }
+  
   else
   {
     echo '<script>alert("Incorrect password")</script>';

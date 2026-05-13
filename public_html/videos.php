@@ -54,21 +54,30 @@ if (!isset($_SESSION["authenticated"]))
         </div>
 
         <?php
-            //=== READ ===
-            //Add embedding code to the array like so to add new video. 
-            //=== READ ===
-            $vids = array("YKSQllNjU34", "uOPMKTbaKCQ","O5yCtaV5-bk", "vmIirwAA_sY", "Oe504v3M-WM", "OFNzpkkOSno","DNYeLyjP0_w","zzeUOQ_JnVs", "r_5moJaH814", "NsnOeL1IpBQ", "B5doiaMLSqU","R4pcYvQsqQY","TrW6mdjwVWo");
+            // Load videos from JSON file
+            $videos_file = 'videos.json';
+            if (file_exists($videos_file)) {
+                $vids = json_decode(file_get_contents($videos_file), true);
+            } else {
+                $vids = array();
+            }
 
             foreach ($vids as $embedding_code)
             {
                 echo 
                 '
                 <div class="yt">
-                <iframe src="https://www.youtube.com/embed//' . $embedding_code .'" allow="accelerometer; autoplay; clipboard-write; encrypted-edia; gyroscope; picture-in-picture" allowfullscreen></iframe>
+                <iframe src="https://www.youtube.com/embed/' . trim($embedding_code) .'" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
                 </div>
                 ';
             }
         ?>
+        
+        <?php if (isset($_SESSION["is_admin"])): ?>
+            <div style="text-align: center; margin-top: 40px; padding: 20px;">
+                <a href="manage-videos" style="background-color: #755699; color: white; padding: 10px 20px; border-radius: 5px; text-decoration: none; display: inline-block;">Manage Videos (Admin)</a>
+            </div>
+        <?php endif; ?>
     
        
 
