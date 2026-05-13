@@ -73,7 +73,7 @@ if (!isset($_SESSION["authenticated"]))
             }
         ?>
         
-        <?php if (isset($_SESSION["is_admin"])): ?>
+        <?php if (!empty($_SESSION["is_admin"]) && $_SESSION["is_admin"] === true): ?>
             <div style="text-align: center; margin-top: 40px; padding: 20px;">
                 <a href="manage-videos" style="background-color: #755699; color: white; padding: 10px 20px; border-radius: 5px; text-decoration: none; display: inline-block;">Manage Videos (Admin)</a>
             </div>

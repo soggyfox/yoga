@@ -1,8 +1,12 @@
 <?php
 session_start();
-if (!isset($_SESSION["authenticated"]) || !isset($_SESSION["is_admin"]))
-{
-    header("location: login");
+
+if (
+    empty($_SESSION["authenticated"]) ||
+    !isset($_SESSION["is_admin"]) ||
+    $_SESSION["is_admin"] !== true
+) {
+    header("Location: login");
     exit;
 }
 
@@ -172,9 +176,11 @@ $videos = json_decode(file_get_contents($videos_file), true);
         </div>
 
         <div class="manage-container">
-            <a href="index" style="text-align: center; display: block; margin-bottom: 30px;"><h1 class="login-logo">SYT</h1></a>
-            
-            <h2 style="text-align: center; margin-bottom: 30px; color: #333;">Manage Videos (Admin Only)</h2>
+            <?php if (!empty($_SESSION["is_admin"]) && $_SESSION["is_admin"] === true): ?>
+                <a href="index" style="text-align: center; display: block; margin-bottom: 30px;"><h1 class="login-logo">SYT</h1></a>
+                
+                <h2 style="text-align: center; margin-bottom: 30px; color: #333;">Manage Videos (Admin Only)</h2>
+            <?php endif; ?>
 
             <?php if (isset($success_msg)): ?>
                 <div class="success-msg"><?php echo $success_msg; ?></div>
