@@ -1,19 +1,135 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Online Yoga Videos | Soham Yoga Therapies</title>
-  <link rel="icon" href="assets/img/icon.jpg">
-  <link rel="stylesheet" href="assets/vendor/bootstrap/css/bootstrap.min.css">
-  <link rel="stylesheet" href="assets/css/style.css">
+  <meta content="width=device-width, initial-scale=1.0" name="viewport">
+  <meta name="robots" content="noindex">
+  <link rel="icon" type="image/png" href="assets/img/icon.jpg">
+  <title>SYT - Login</title>
+  <link href="https://fonts.googleapis.com/css?family=Open+Sans:300,300i,400,400i,600,600i,700,700i|Raleway:300,300i,400,400i,500,500i,600,600i,700,700i|Poppins:300,300i,400,400i,500,500i,600,600i,700,700i" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Leckerli+One&family=Roboto:wght@300&display=swap" rel="stylesheet">
+  <link href="assets/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
+  <link href="assets/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
+  <link href="assets/css/style.css" rel="stylesheet">
+  <style>
+    body.members { background-color: #fed4ff !important; }
+    .login-error { color: #b00020; margin-top: -10px; }
+    .admin-link { text-align: center; margin: 40px 0; padding: 20px; }
+    .admin-link a { background-color: #755699; color: white; padding: 10px 20px; border-radius: 5px; text-decoration: none; display: inline-block; }
+  </style>
 </head>
-<body>
-  <main class="container py-5">
-    <h1>Online Yoga Videos</h1>
-    <p>The video login is not available on this site. Contact Dipali for help accessing your classes.</p>
-    <p><a href="contact.html">Contact Dipali</a></p>
-    <p><a href="./">Return to the homepage</a></p>
+<body style="background-color: #755699;">
+  <main id="login">
+    <section class="vh-100">
+      <div class="container py-5 h-100">
+        <div class="row d-flex justify-content-center align-items-center h-100">
+          <div class="col-12 col-md-8 col-lg-6 col-xl-5">
+            <div class="card shadow-2-strong" style="border-radius: 10px;">
+              <div class="card-body p-5 text-center">
+                <form id="login-form">
+                  <a href="index"><h1 class="login-logo">SYT</h1></a>
+                  <div class="form-outline mb-4">
+                    <input type="password" id="password" placeholder="password" class="form-control form-control-lg" autocomplete="current-password" required>
+                  </div>
+                  <p class="login-error" id="login-error" role="alert" hidden></p>
+                  <button class="login-button" id="login-button" type="submit">Enter</button><br><br>
+                </form>
+                <p style="font-size: 12px">
+                  Please note that only videos as far back as last week are available to subscribed members for the current month.
+                  To subscribe to videos/live classes please <strong><a href="contact">contact Dipali</a></strong>.
+                  <br><br>
+                  By entering you accept the <strong><a href="terms" target="_blank">terms and conditions</a></strong>.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
+
+  <main id="videos" hidden>
+    <a href="index"><h1 style="text-align: center; margin-top: 60px; font-size: 60px; margin-bottom: 50px;" class="login-logo">SYT</h1></a>
+    <div class="section-title">
+      <h2>Members Only Yoga Videos</h2>
+      <p style="color: black">Click on the video you would like to see, only videos as far back as last week are available.</p>
+    </div>
+    <div id="video-list"></div>
+    <div class="admin-link">
+      <a href="https://github.com/soggyfox/yoga/edit/master/public_html/videos.json" target="_blank" rel="noopener">Manage Videos (Admin)</a>
+    </div>
+  </main>
+
+  <script>
+    (() => {
+      // The video list is encrypted with the member password when the site is deployed.
+      const storageKey = 'sytMemberPassword';
+      const form = document.getElementById('login-form');
+      const input = document.getElementById('password');
+      const error = document.getElementById('login-error');
+      const button = document.getElementById('login-button');
+      const fromBase64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+
+      async function decryptVideos(password) {
+        const response = await fetch('videos.enc.json', { cache: 'no-store' });
+        if (!response.ok) throw new Error('unavailable');
+        const box = await response.json();
+        const baseKey = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+        const key = await crypto.subtle.deriveKey(
+          { name: 'PBKDF2', hash: 'SHA-256', salt: fromBase64(box.salt), iterations: box.iterations },
+          baseKey, { name: 'AES-GCM', length: 256 }, false, ['decrypt']
+        );
+        let plain;
+        try {
+          plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64(box.iv) }, key, fromBase64(box.data));
+        } catch {
+          throw new Error('password');
+        }
+        return JSON.parse(new TextDecoder().decode(plain)).filter((id) => /^[A-Za-z0-9_-]{11}$/.test(id));
+      }
+
+      function showVideos(ids) {
+        document.getElementById('video-list').replaceChildren(...ids.map((id) => {
+          const wrapper = document.createElement('div');
+          wrapper.className = 'yt';
+          const frame = document.createElement('iframe');
+          frame.src = `https://www.youtube.com/embed/${id}`;
+          frame.title = 'Yoga video';
+          frame.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
+          frame.allowFullscreen = true;
+          wrapper.append(frame);
+          return wrapper;
+        }));
+        document.getElementById('login').hidden = true;
+        document.getElementById('videos').hidden = false;
+        document.body.classList.add('members');
+        document.title = 'SYT - Videos';
+      }
+
+      async function enter(password, remembered) {
+        error.hidden = true;
+        button.disabled = true;
+        try {
+          showVideos(await decryptVideos(password));
+          sessionStorage.setItem(storageKey, password);
+        } catch (e) {
+          sessionStorage.removeItem(storageKey);
+          if (!remembered) {
+            error.textContent = e.message === 'password' ? 'Incorrect password' : 'Videos are unavailable right now. Please try again later.';
+            error.hidden = false;
+          }
+        } finally {
+          button.disabled = false;
+        }
+      }
+
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        enter(input.value, false);
+      });
+      const saved = sessionStorage.getItem(storageKey);
+      if (saved) enter(saved, true);
+    })();
+  </script>
 </body>
 </html>
