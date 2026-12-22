@@ -10,7 +10,7 @@ The members' page is [pages/login.html](pages/login.html), served at `/login`. M
 
 - **Manage videos:** use the **Manage Videos (Admin)** link on the members' page (`/manage-videos`) and sign in with the admin password. Add a YouTube URL or ID, use **Edit** to replace a video without changing its position, use **Remove** to delete it, or drag a video (or use its ↑/↓ arrows) to change the order members see. Each video is listed by its YouTube title with its link in brackets; private videos show as "Private or unavailable video". Every change is committed to [public_html/videos.json](public_html/videos.json) and republishes the site automatically; **Republish now** starts a fresh deployment without changing the list. Admins do not need GitHub accounts.
 - **Set up admin access once:** add two secrets at https://github.com/soggyfox/yoga/settings/secrets/actions, then republish (Actions → Deploy website to GitHub Pages → Run workflow):
-  - `ADMIN_PASSWORD`: the admin password. Use a long passphrase, because it protects a token that can change this repository.
+  - `ADMIN_SECRET`: the admin password. Use a long passphrase, because it protects a token that can change this repository.
   - `ADMIN_GITHUB_TOKEN`: a fine-grained personal access token created at https://github.com/settings/personal-access-tokens/new with **Repository access → Only select repositories → soggyfox/yoga** and the repository permissions **Contents: Read and write** and **Actions: Read and write**.
 - **Change the admin password or token:** update the secret, then republish. When the token expires, the admin page says GitHub rejected it; create a new token and update `ADMIN_GITHUB_TOKEN`.
 
