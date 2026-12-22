@@ -16,9 +16,20 @@
     button:disabled { opacity: .6; cursor: wait; }
     .secondary { background: #755699; }
     #status { min-height: 1.5rem; }
-    #videos { padding-left: 1.5rem; overflow-wrap: anywhere; }
-    .video-row { margin: .5rem 0; }
-    .remove { margin: 0 0 0 .5rem; padding: .3rem .6rem; background: #9c2f42; font-size: .9rem; }
+    #videos { padding: 0; list-style: none; overflow-wrap: anywhere; }
+    .video-row { display: flex; align-items: center; gap: .5rem; margin: .4rem 0; padding: .5rem; border: 1px solid #e3dcea; border-radius: 8px; background: #fff; }
+    .video-row.dragging { opacity: .4; }
+    .video-row.drop-target { border-color: #614580; box-shadow: 0 -3px 0 #614580; }
+    .handle { cursor: grab; color: #888; font-size: 1.3rem; user-select: none; padding: 0 .2rem; }
+    .position { color: #666; min-width: 1.5rem; text-align: right; }
+    .video-info { flex: 1; }
+    .video-title { font-weight: 600; }
+    .video-url { color: #666; font-size: .85rem; }
+    .row-actions { display: flex; gap: .3rem; flex-shrink: 0; }
+    .row-actions button { margin: 0; padding: .35rem 0; width: 4.5rem; font-size: .9rem; }
+    .row-actions .arrow { width: 2.2rem; }
+    .row-actions .arrow:disabled { cursor: default; }
+    .remove { background: #9c2f42; }
     .muted { color: #666; font-size: .9rem; }
     [hidden] { display: none !important; }
   </style>
@@ -41,7 +52,8 @@
         <button class="secondary" id="cancel-edit" type="button" hidden>Cancel edit</button>
       </form>
       <h2>Video list</h2>
-      <ul id="videos"></ul>
+      <p class="muted">Drag a video by its handle, or use the arrows, to change the order shown to members.</p>
+      <ol id="videos"></ol>
       <p class="muted">Changes publish automatically. Allow a few minutes for the site to update.</p>
       <button class="secondary" id="refresh" type="button">Refresh list</button>
       <button class="secondary" id="republish" type="button">Republish now</button>
@@ -75,7 +87,7 @@
       }
 
       function setBusy(busy) {
-        document.querySelectorAll('button').forEach((button) => { button.disabled = busy; });
+        document.querySelectorAll('button').forEach((button) => { button.disabled = busy || button.dataset.edge === 'true'; });
       }
 
       async function request(path, options = {}) {
@@ -95,29 +107,108 @@
         return data;
       }
 
+      const titles = new Map();
+
+      function videoUrl(id) {
+        return `https://youtu.be/${id}`;
+      }
+
+      // YouTube's oEmbed endpoint allows cross-origin requests; private or deleted videos return an error.
+      function loadTitle(id) {
+        if (!titles.has(id)) {
+          const url = `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${id}`)}`;
+          titles.set(id, fetch(url)
+            .then((response) => response.ok ? response.json() : null)
+            .then((data) => data?.title || 'Private or unavailable video')
+            .catch(() => 'Title unavailable'));
+        }
+        return titles.get(id);
+      }
+
+      function smallButton(label, ariaLabel, className, onClick) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = className;
+        button.textContent = label;
+        button.setAttribute('aria-label', ariaLabel);
+        button.addEventListener('click', onClick);
+        return button;
+      }
+
+      let currentVideos = [];
+      let draggedId = null;
+
       function renderVideos(videos) {
+        currentVideos = videos;
         videosList.replaceChildren();
-        videos.forEach((id) => {
+        videos.forEach((id, index) => {
           const item = document.createElement('li');
           item.className = 'video-row';
-          item.append(document.createTextNode(id));
-          const edit = document.createElement('button');
-          edit.className = 'secondary';
-          edit.type = 'button';
-          edit.textContent = 'Edit';
-          edit.setAttribute('aria-label', `Edit video ${id}`);
-          edit.addEventListener('click', () => {
+          item.draggable = true;
+          item.dataset.id = id;
+
+          const handle = document.createElement('span');
+          handle.className = 'handle';
+          handle.textContent = '⠿';
+          handle.setAttribute('aria-hidden', 'true');
+          const position = document.createElement('span');
+          position.className = 'position';
+          position.textContent = `${index + 1}.`;
+
+          const info = document.createElement('div');
+          info.className = 'video-info';
+          const title = document.createElement('div');
+          title.className = 'video-title';
+          title.textContent = 'Loading title…';
+          const link = document.createElement('a');
+          link.className = 'video-url';
+          link.href = videoUrl(id);
+          link.target = '_blank';
+          link.rel = 'noopener';
+          link.textContent = `(${videoUrl(id)})`;
+          info.append(title, link);
+          loadTitle(id).then((text) => { title.textContent = text; });
+
+          const actions = document.createElement('div');
+          actions.className = 'row-actions';
+          const up = smallButton('↑', `Move video ${id} up`, 'secondary arrow', () => moveVideo(id, index - 1));
+          const down = smallButton('↓', `Move video ${id} down`, 'secondary arrow', () => moveVideo(id, index + 1));
+          up.disabled = index === 0;
+          down.disabled = index === videos.length - 1;
+          up.dataset.edge = up.disabled;
+          down.dataset.edge = down.disabled;
+          const edit = smallButton('Edit', `Edit video ${id}`, 'secondary', () => {
             setEditMode(id);
             videoInput.focus();
             videoInput.select();
           });
-          const remove = document.createElement('button');
-          remove.className = 'remove';
-          remove.type = 'button';
-          remove.textContent = 'Remove';
-          remove.setAttribute('aria-label', `Remove video ${id}`);
-          remove.addEventListener('click', () => updateVideo('remove', id));
-          item.append(edit, remove);
+          const remove = smallButton('Remove', `Remove video ${id}`, 'remove', () => updateVideo('remove', id));
+          actions.append(up, down, edit, remove);
+
+          item.addEventListener('dragstart', (event) => {
+            draggedId = id;
+            item.classList.add('dragging');
+            event.dataTransfer.effectAllowed = 'move';
+            event.dataTransfer.setData('text/plain', id);
+          });
+          item.addEventListener('dragend', () => {
+            draggedId = null;
+            item.classList.remove('dragging');
+            videosList.querySelectorAll('.drop-target').forEach((row) => row.classList.remove('drop-target'));
+          });
+          item.addEventListener('dragover', (event) => {
+            if (!draggedId || draggedId === id) return;
+            event.preventDefault();
+            item.classList.add('drop-target');
+          });
+          item.addEventListener('dragleave', () => item.classList.remove('drop-target'));
+          item.addEventListener('drop', (event) => {
+            event.preventDefault();
+            item.classList.remove('drop-target');
+            if (draggedId && draggedId !== id) moveVideo(draggedId, index);
+          });
+
+          item.append(handle, position, info, actions);
           videosList.append(item);
         });
         if (videos.length === 0) {
@@ -125,6 +216,11 @@
           empty.textContent = 'No videos in the list.';
           videosList.append(empty);
         }
+      }
+
+      function moveVideo(id, position) {
+        if (position < 0 || position >= currentVideos.length || currentVideos[position] === id) return;
+        updateVideo('move', id, undefined, position);
       }
 
       function signOut() {
@@ -140,16 +236,16 @@
         renderVideos(data.videos);
       }
 
-      async function updateVideo(operation, video, original) {
+      async function updateVideo(operation, video, original, position) {
         setBusy(true);
         status.textContent = '';
         try {
           const data = await request('/api/videos', {
             method: 'POST',
-            body: JSON.stringify({ operation, video, original }),
+            body: JSON.stringify({ operation, video, original, position }),
           });
           renderVideos(data.videos);
-          if (operation !== 'remove' || editingId === video) setEditMode(null);
+          if (operation === 'add' || operation === 'edit' || editingId === video) setEditMode(null);
           status.textContent = 'Video list saved. Allow a few minutes for the site to update.';
         } catch (error) {
           status.textContent = error.message;

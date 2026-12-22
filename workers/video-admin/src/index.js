@@ -74,15 +74,25 @@ export function parseVideoId(input) {
   return id;
 }
 
-// Shared with the local dev server so both apply identical add/edit/remove rules.
+// Shared with the local dev server so both apply identical add/edit/remove/move rules.
 export function updateVideoList(videos, body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)
-    || !['add', 'edit', 'remove'].includes(body.operation) || typeof body.video !== 'string') {
-    throw new ClientError('Choose add, edit or remove and provide a YouTube URL or video ID.');
+    || !['add', 'edit', 'remove', 'move'].includes(body.operation) || typeof body.video !== 'string') {
+    throw new ClientError('Choose add, edit, remove or move and provide a YouTube URL or video ID.');
   }
 
   const videoId = parseVideoId(body.video);
-  const { operation, original } = body;
+  const { operation, original, position } = body;
+  if (operation === 'move') {
+    const from = videos.indexOf(videoId);
+    if (from === -1) throw new ClientError('That video is not on the list.', 404);
+    if (!Number.isInteger(position) || position < 0 || position >= videos.length) {
+      throw new ClientError('Choose a position within the list.');
+    }
+    const moved = videos.filter((id) => id !== videoId);
+    moved.splice(position, 0, videoId);
+    return moved;
+  }
   if (operation === 'edit' && (typeof original !== 'string' || !VIDEO_ID_PATTERN.test(original))) {
     throw new ClientError('Choose an existing video to edit.');
   }

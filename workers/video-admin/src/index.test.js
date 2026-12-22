@@ -118,6 +118,37 @@ test('edits a video in place and commits the replacement for publishing', async 
   assert.deepEqual(await response.json(), { videos: saved, deployment: 'started' });
 });
 
+test('moves a video to a new position and rejects invalid moves', async (t) => {
+  let saved;
+  withFetch(t, async (_url, options) => {
+    if (options.method === 'PUT') {
+      saved = JSON.parse(Buffer.from(JSON.parse(options.body).content, 'base64').toString('utf8'));
+      return Response.json({});
+    }
+    return Response.json({
+      content: Buffer.from(JSON.stringify(['aaaaaaaaaaa', 'bbbbbbbbbbb', 'ccccccccccc'])).toString('base64'),
+      sha: 'file-sha',
+    });
+  });
+
+  const moved = await worker.fetch(request('/api/videos', {
+    method: 'POST',
+    body: { operation: 'move', video: 'ccccccccccc', position: 0 },
+  }), env);
+  assert.equal(moved.status, 200);
+  assert.deepEqual(saved, ['ccccccccccc', 'aaaaaaaaaaa', 'bbbbbbbbbbb']);
+
+  saved = undefined;
+  for (const [video, position, status] of [['aaaaaaaaaaa', 3, 400], ['aaaaaaaaaaa', '1', 400], ['AbC123_-xyz', 0, 404]]) {
+    const response = await worker.fetch(request('/api/videos', {
+      method: 'POST',
+      body: { operation: 'move', video, position },
+    }), env);
+    assert.equal(response.status, status);
+  }
+  assert.equal(saved, undefined);
+});
+
 test('rejects duplicate, stale and unchanged edits without saving', async (t) => {
   let writes = 0;
   withFetch(t, async (_url, options) => {

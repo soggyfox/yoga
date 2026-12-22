@@ -74,6 +74,8 @@ jobs:
   # Deploy in a separate job: the run's artifact list can lag an upload made in the same job.
   deploy:
     needs: build
+    # Without this, a skipped update-videos job would also skip deploy on normal pushes.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       pages: write
