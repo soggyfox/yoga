@@ -1,0 +1,8 @@
+{
+  "name": "syt-video-admin",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}

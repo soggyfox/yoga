@@ -8,7 +8,12 @@ Edit the website in `public_html/`. The workflow publishes its HTML and assets a
 
 The members' page is [pages/login.html](pages/login.html), served at `/login`. Members enter the member password to see the videos.
 
-- **Add or remove videos:** edit [public_html/videos.json](public_html/videos.json), a list of 11-character YouTube video IDs (from `youtube.com/watch?v=VIDEO_ID`), and commit to `master`. The "Manage Videos (Admin)" button on the members' page opens this file on GitHub.
-- **Change the member password:** update the `MEMBER_PASSWORD` secret in **Settings → Secrets and variables → Actions**, then re-run the Pages workflow.
+- **Manage videos:** use the **Manage Videos (Admin)** link on the members' page and sign in with the separate admin password. Add a YouTube URL or ID, use **Edit** to replace a video without changing its position, or use **Remove** to delete it from the list. **Republish now** triggers a fresh deployment without changing the list. Admins do not need GitHub accounts to use the page.
+- **Set up admin access once:** deploy the Cloudflare Worker in [workers/video-admin](workers/video-admin/README.md), configure the Worker URL in [pages/manage-videos-config.js](pages/manage-videos-config.js), and publish that change. Changes to the list commit directly to [public_html/videos.json](public_html/videos.json) and automatically trigger the Pages workflow.
+- **Change the admin password:** run `npx wrangler secret put ADMIN_PASSWORD` from `workers/video-admin`, then enter a new strong password. The website's member password remains the `MEMBER_PASSWORD` Actions secret; changing it requires republishing.
 
 During deployment the video list is encrypted with the member password, so the published site only shows the videos after the correct password is entered. Because this repository is public, `videos.json` itself can still be read on GitHub; keep the YouTube videos **Unlisted** rather than relying on the password alone.
+
+## Testing locally
+
+Run `node scripts/dev-server.mjs` from the repository root, then open http://localhost:8080/login (member password `member`) or http://localhost:8080/manage-videos (admin password `admin`). Set `MEMBER_PASSWORD`, `ADMIN_PASSWORD`, or `PORT` to override these defaults. The server builds the site the same way the Pages workflow does and stands in for the admin Worker: add, edit, and remove change `public_html/videos.json` in your working copy only, so commit and push it to publish.

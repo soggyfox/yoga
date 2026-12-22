@@ -2,9 +2,227 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <meta http-equiv="refresh" content="0; url=login">
-  <title>SYT - Videos</title>
+  <title>SYT - Manage Videos</title>
+  <style>
+    :root { color-scheme: light; font-family: Arial, sans-serif; color: #333; background: #f7f3fa; }
+    body { margin: 0; padding: 2rem 1rem; }
+    main { max-width: 42rem; margin: 2rem auto; padding: 2rem; background: white; border-radius: 12px; box-shadow: 0 4px 20px #0001; }
+    h1 { color: #614580; }
+    label { display: block; margin: 1rem 0 .4rem; font-weight: 600; }
+    input { box-sizing: border-box; width: 100%; padding: .8rem; border: 1px solid #bbb; border-radius: 6px; font-size: 1rem; }
+    button { margin: .8rem .4rem .8rem 0; padding: .75rem 1rem; border: 0; border-radius: 6px; color: white; background: #614580; font-size: 1rem; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: wait; }
+    .secondary { background: #755699; }
+    #status { min-height: 1.5rem; }
+    #videos { padding-left: 1.5rem; overflow-wrap: anywhere; }
+    .video-row { margin: .5rem 0; }
+    .remove { margin: 0 0 0 .5rem; padding: .3rem .6rem; background: #9c2f42; font-size: .9rem; }
+    .muted { color: #666; font-size: .9rem; }
+    [hidden] { display: none !important; }
+  </style>
 </head>
-<body><a href="login">Continue to the members' videos</a></body>
+<body>
+  <main>
+    <h1>Manage Members' Videos</h1>
+    <p>Sign in with the admin password to update the published video list.</p>
+    <form id="login-form">
+      <label for="password">Admin password</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <button id="login-button" type="submit">Sign in</button>
+    </form>
+
+    <section id="manager" hidden>
+      <form id="video-form">
+        <label id="video-label" for="video">YouTube video URL or ID</label>
+        <input id="video" autocomplete="url" placeholder="https://youtu.be/..." required>
+        <button id="save-video" type="submit">Add video</button>
+        <button class="secondary" id="cancel-edit" type="button" hidden>Cancel edit</button>
+      </form>
+      <h2>Video list</h2>
+      <ul id="videos"></ul>
+      <p class="muted">Changes publish automatically. Allow a few minutes for the site to update.</p>
+      <button class="secondary" id="refresh" type="button">Refresh list</button>
+      <button class="secondary" id="republish" type="button">Republish now</button>
+      <button class="secondary" id="sign-out" type="button">Sign out</button>
+    </section>
+    <p id="status" role="status" aria-live="polite"></p>
+    <p><a href="login">Back to members' videos</a></p>
+  </main>
+  <script src="manage-videos-config.js"></script>
+  <script>
+    (() => {
+      const apiBase = window.SYT_VIDEO_ADMIN_API?.replace(/\/+$/, '');
+      const loginForm = document.getElementById('login-form');
+      const passwordInput = document.getElementById('password');
+      const manager = document.getElementById('manager');
+      const status = document.getElementById('status');
+      const videoInput = document.getElementById('video');
+      const videoLabel = document.getElementById('video-label');
+      const saveVideo = document.getElementById('save-video');
+      const cancelEdit = document.getElementById('cancel-edit');
+      const videosList = document.getElementById('videos');
+      let password = '';
+      let editingId = null;
+
+      function setEditMode(id) {
+        editingId = id;
+        videoLabel.textContent = id ? `Replacement YouTube URL or ID for ${id}` : 'YouTube video URL or ID';
+        videoInput.value = id ?? '';
+        saveVideo.textContent = id ? 'Save replacement' : 'Add video';
+        cancelEdit.hidden = !id;
+      }
+
+      function setBusy(busy) {
+        document.querySelectorAll('button').forEach((button) => { button.disabled = busy; });
+      }
+
+      async function request(path, options = {}) {
+        const response = await fetch(`${apiBase}${path}`, {
+          ...options,
+          headers: {
+            'Authorization': `Bearer ${password}`,
+            ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+            ...options.headers,
+          },
+        });
+        const data = await response.json();
+        if (!response.ok) {
+          if (response.status === 401) signOut();
+          throw new Error(data.error || 'The request failed.');
+        }
+        return data;
+      }
+
+      function renderVideos(videos) {
+        videosList.replaceChildren();
+        videos.forEach((id) => {
+          const item = document.createElement('li');
+          item.className = 'video-row';
+          item.append(document.createTextNode(id));
+          const edit = document.createElement('button');
+          edit.className = 'secondary';
+          edit.type = 'button';
+          edit.textContent = 'Edit';
+          edit.setAttribute('aria-label', `Edit video ${id}`);
+          edit.addEventListener('click', () => {
+            setEditMode(id);
+            videoInput.focus();
+            videoInput.select();
+          });
+          const remove = document.createElement('button');
+          remove.className = 'remove';
+          remove.type = 'button';
+          remove.textContent = 'Remove';
+          remove.setAttribute('aria-label', `Remove video ${id}`);
+          remove.addEventListener('click', () => updateVideo('remove', id));
+          item.append(edit, remove);
+          videosList.append(item);
+        });
+        if (videos.length === 0) {
+          const empty = document.createElement('li');
+          empty.textContent = 'No videos in the list.';
+          videosList.append(empty);
+        }
+      }
+
+      function signOut() {
+        password = '';
+        passwordInput.value = '';
+        setEditMode(null);
+        manager.hidden = true;
+        loginForm.hidden = false;
+      }
+
+      async function loadVideos() {
+        const data = await request('/api/videos');
+        renderVideos(data.videos);
+      }
+
+      async function updateVideo(operation, video, original) {
+        setBusy(true);
+        status.textContent = '';
+        try {
+          const data = await request('/api/videos', {
+            method: 'POST',
+            body: JSON.stringify({ operation, video, original }),
+          });
+          renderVideos(data.videos);
+          if (operation !== 'remove' || editingId === video) setEditMode(null);
+          status.textContent = 'Video list saved. Allow a few minutes for the site to update.';
+        } catch (error) {
+          status.textContent = error.message;
+        } finally {
+          setBusy(false);
+        }
+      }
+
+      loginForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        setBusy(true);
+        status.textContent = '';
+        password = passwordInput.value;
+        try {
+          await loadVideos();
+          loginForm.hidden = true;
+          manager.hidden = false;
+          passwordInput.value = '';
+          status.textContent = 'Signed in.';
+        } catch (error) {
+          status.textContent = error.message;
+          if (!manager.hidden) signOut();
+        } finally {
+          setBusy(false);
+        }
+      });
+
+      document.getElementById('refresh').addEventListener('click', async () => {
+        setBusy(true);
+        status.textContent = '';
+        try {
+          await loadVideos();
+          status.textContent = 'Video list refreshed.';
+        } catch (error) {
+          status.textContent = error.message;
+        } finally {
+          setBusy(false);
+        }
+      });
+
+      document.getElementById('video-form').addEventListener('submit', (event) => {
+        event.preventDefault();
+        if (editingId) updateVideo('edit', videoInput.value, editingId);
+        else updateVideo('add', videoInput.value);
+      });
+      cancelEdit.addEventListener('click', () => {
+        setEditMode(null);
+        videoInput.focus();
+      });
+
+      document.getElementById('republish').addEventListener('click', async () => {
+        setBusy(true);
+        status.textContent = '';
+        try {
+          await request('/api/republish', { method: 'POST' });
+          status.textContent = 'A fresh website deployment has started.';
+        } catch (error) {
+          status.textContent = error.message;
+        } finally {
+          setBusy(false);
+        }
+      });
+
+      document.getElementById('sign-out').addEventListener('click', () => {
+        signOut();
+        status.textContent = 'Signed out.';
+      });
+
+      if (!apiBase || apiBase.includes('YOUR-SUBDOMAIN')) {
+        loginForm.querySelector('button').disabled = true;
+        status.textContent = 'Admin is not configured yet. Set the Worker URL in manage-videos-config.js.';
+      }
+    })();
+  </script>
+</body>
 </html>
