@@ -57,6 +57,17 @@
       <p class="muted">Changes publish automatically. Allow a few minutes for the site to update.</p>
       <button class="secondary" id="refresh" type="button">Refresh list</button>
       <button class="secondary" id="republish" type="button">Republish now</button>
+
+      <h2>Members' password</h2>
+      <p class="muted">Set a new password for members to view the videos. Tell members the new password: the old one stops working when the site updates, a few minutes after saving.</p>
+      <form id="member-password-form">
+        <label for="member-password">New members' password</label>
+        <input id="member-password" type="password" autocomplete="new-password" minlength="6" required>
+        <label for="member-password-confirm">Confirm new members' password</label>
+        <input id="member-password-confirm" type="password" autocomplete="new-password" minlength="6" required>
+        <button id="save-member-password" type="submit">Set members' password</button>
+      </form>
+
       <button class="secondary" id="sign-out" type="button">Sign out</button>
     </section>
     <p id="status" role="status" aria-live="polite"></p>
@@ -66,6 +77,7 @@
     import { ClientError, VIDEO_ID_PATTERN, updateVideoList } from './video-list.mjs';
 
     const VIDEO_FILE = 'public_html/videos.json';
+    const MEMBER_PASSWORD_FILE = 'public_html/member-password.enc.json';
     const loginForm = document.getElementById('login-form');
     const passwordInput = document.getElementById('password');
     const manager = document.getElementById('manager');
@@ -77,6 +89,7 @@
     const videosList = document.getElementById('videos');
     const titles = new Map();
     let admin = null; // { token, repository, branch, api } decrypted from admin.enc.json
+    let adminPassword = null; // kept while signed in to encrypt a new member password
     let editingId = null;
     let currentVideos = [];
     let draggedId = null;
@@ -88,6 +101,26 @@
       return btoa(binary);
     }
 
+    const bytesToBase64 = (bytes) => btoa(String.fromCharCode(...bytes));
+
+    async function deriveKey(password, salt, iterations, usage) {
+      const baseKey = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+      return crypto.subtle.deriveKey(
+        { name: 'PBKDF2', hash: 'SHA-256', salt, iterations },
+        baseKey, { name: 'AES-GCM', length: 256 }, false, [usage]
+      );
+    }
+
+    // Same format as scripts/encrypt.mjs, which the Pages workflow uses to decrypt it.
+    async function encryptJson(value, password) {
+      const iterations = 250000;
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const key = await deriveKey(password, salt, iterations, 'encrypt');
+      const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(value)));
+      return JSON.stringify({ iterations, salt: bytesToBase64(salt), iv: bytesToBase64(iv), data: bytesToBase64(new Uint8Array(data)) });
+    }
+
     // admin.enc.json holds the GitHub token encrypted with the admin password by the Pages workflow.
     async function unlock(password) {
       const response = await fetch('admin.enc.json', { cache: 'no-store' });
@@ -95,11 +128,7 @@
         throw new ClientError('The admin page is not set up yet. Add the ADMIN_PASSWORD and ADMIN_GITHUB_TOKEN repository secrets, then republish the site.');
       }
       const box = await response.json();
-      const baseKey = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
-      const key = await crypto.subtle.deriveKey(
-        { name: 'PBKDF2', hash: 'SHA-256', salt: fromBase64(box.salt), iterations: box.iterations },
-        baseKey, { name: 'AES-GCM', length: 256 }, false, ['decrypt']
-      );
+      const key = await deriveKey(password, fromBase64(box.salt), box.iterations, 'decrypt');
       try {
         const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64(box.iv) }, key, fromBase64(box.data));
         return JSON.parse(new TextDecoder().decode(plain));
@@ -151,6 +180,26 @@
         throw new Error('The video list changed at the same time. Refresh the list and try again.');
       }
       if (!response.ok) throw new Error(`GitHub could not save the video list (HTTP ${response.status}).`);
+    }
+
+    // The member password is committed encrypted with the admin password; the Pages workflow decrypts it.
+    async function saveMemberPassword(password) {
+      const current = await github(`contents/${MEMBER_PASSWORD_FILE}?ref=${encodeURIComponent(admin.branch)}`);
+      if (!current.ok && current.status !== 404) throw new Error(`Could not read the members' password file from GitHub (HTTP ${current.status}).`);
+      const sha = current.ok ? (await current.json()).sha : undefined;
+      const response = await github(`contents/${MEMBER_PASSWORD_FILE}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          message: "Change members' password",
+          content: toBase64(`${await encryptJson({ password }, adminPassword)}\n`),
+          ...(sha ? { sha } : {}),
+          branch: admin.branch,
+        }),
+      });
+      if (response.status === 409 || response.status === 422) {
+        throw new Error("The members' password changed at the same time. Try again.");
+      }
+      if (!response.ok) throw new Error(`GitHub could not save the members' password (HTTP ${response.status}).`);
     }
 
     function setEditMode(id) {
@@ -275,7 +324,9 @@
 
     function signOut() {
       admin = null;
+      adminPassword = null;
       passwordInput.value = '';
+      memberPasswordForm.reset();
       setEditMode(null);
       manager.hidden = true;
       loginForm.hidden = false;
@@ -309,12 +360,13 @@
       event.preventDefault();
       run(async () => {
         admin = await unlock(passwordInput.value);
+        adminPassword = passwordInput.value;
         renderVideos((await readVideos()).videos);
         loginForm.hidden = true;
         manager.hidden = false;
         passwordInput.value = '';
         return 'Signed in.';
-      }).then(() => { if (manager.hidden) admin = null; });
+      }).then(() => { if (manager.hidden) admin = adminPassword = null; });
     });
 
     document.getElementById('refresh').addEventListener('click', () => run(async () => {
@@ -330,6 +382,21 @@
     cancelEdit.addEventListener('click', () => {
       setEditMode(null);
       videoInput.focus();
+    });
+
+    const memberPasswordForm = document.getElementById('member-password-form');
+    memberPasswordForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const password = document.getElementById('member-password').value;
+      run(async () => {
+        if (password !== document.getElementById('member-password-confirm').value) {
+          throw new ClientError("The members' passwords do not match.");
+        }
+        if (password.trim() !== password) throw new ClientError("The members' password cannot start or end with a space.");
+        await saveMemberPassword(password);
+        memberPasswordForm.reset();
+        return "Members' password saved. It will work once the site updates, in a few minutes.";
+      });
     });
 
     document.getElementById('republish').addEventListener('click', () => run(async () => {

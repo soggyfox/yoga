@@ -1,5 +1,5 @@
 // Local preview of the GitHub Pages site. It also stands in for the GitHub API calls the admin page makes,
-// so video changes are saved to public_html/videos.json in this working copy; nothing is sent to GitHub.
+// so video and member-password changes are saved to public_html/ in this working copy; nothing is sent to GitHub.
 import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const videoList = join(root, 'public_html', 'videos.json');
+const memberPasswordFile = join(root, 'public_html', 'member-password.enc.json');
 const port = Number(process.env.PORT || 8080);
 const memberPassword = process.env.MEMBER_PASSWORD || 'member';
 const adminPassword = process.env.ADMIN_PASSWORD || 'admin';
@@ -37,7 +38,10 @@ function build() {
     env: { ...process.env, ...env },
     stdio: 'inherit',
   });
-  run('encrypt-videos.mjs', [videoList, join(site, 'videos.enc.json')], { MEMBER_PASSWORD: memberPassword });
+  run('encrypt-videos.mjs', [videoList, join(site, 'videos.enc.json'), memberPasswordFile], {
+    MEMBER_PASSWORD: memberPassword,
+    ADMIN_PASSWORD: adminPassword,
+  });
   run('encrypt-admin.mjs', [join(site, 'admin.enc.json')], {
     ADMIN_PASSWORD: adminPassword,
     ADMIN_GITHUB_TOKEN: localToken,
@@ -60,17 +64,23 @@ async function readBody(req) {
 // The subset of the GitHub REST API used by pages/manage-videos.html.
 async function fakeGitHub(req, res, pathname) {
   if (req.headers.authorization !== `Bearer ${localToken}`) return send(res, 401, { message: 'Bad credentials' });
-  const contents = `/github/repos/${repository}/contents/public_html/videos.json`;
-  const file = readFileSync(videoList);
-  const sha = createHash('sha1').update(file).digest('hex');
-
-  if (pathname === contents && req.method === 'GET') return send(res, 200, { content: file.toString('base64'), sha });
-  if (pathname === contents && req.method === 'PUT') {
-    const body = await readBody(req);
-    if (body.sha !== sha) return send(res, 409, { message: 'sha does not match' });
-    writeFileSync(videoList, Buffer.from(body.content, 'base64'));
-    build();
-    return send(res, 200, { commit: { message: body.message } });
+  const files = {
+    [`/github/repos/${repository}/contents/public_html/videos.json`]: videoList,
+    [`/github/repos/${repository}/contents/public_html/member-password.enc.json`]: memberPasswordFile,
+  };
+  const path = files[pathname];
+  if (path) {
+    const file = existsSync(path) ? readFileSync(path) : null;
+    const sha = file && createHash('sha1').update(file).digest('hex');
+    if (req.method === 'GET') return file ? send(res, 200, { content: file.toString('base64'), sha }) : send(res, 404, { message: 'Not Found' });
+    if (req.method === 'PUT') {
+      const body = await readBody(req);
+      if (file && body.sha !== sha) return send(res, 409, { message: 'sha does not match' });
+      if (!file && body.sha) return send(res, 422, { message: 'sha given for a new file' });
+      writeFileSync(path, Buffer.from(body.content, 'base64'));
+      build();
+      return send(res, file ? 200 : 201, { commit: { message: body.message } });
+    }
   }
   if (pathname === `/github/repos/${repository}/actions/workflows/pages.yml/dispatches` && req.method === 'POST') {
     build();
@@ -104,7 +114,8 @@ createServer(async (req, res) => {
   }
 }).listen(port, () => {
   console.log(`\nLocal site:     http://localhost:${port}/`);
-  console.log(`Members' page:  http://localhost:${port}/login   (password: ${memberPassword})`);
+  const memberHint = existsSync(memberPasswordFile) ? 'the password set on the admin page' : `password: ${memberPassword}`;
+  console.log(`Members' page:  http://localhost:${port}/login   (${memberHint})`);
   console.log(`Manage videos:  http://localhost:${port}/manage-videos   (admin password: ${adminPassword})`);
   console.log('Video changes are saved to public_html/videos.json in this working copy, not to GitHub.\n');
 });
